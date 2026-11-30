@@ -41,6 +41,7 @@ import (
 
 	"t73f.de/r/gemini/gemtext"
 	"t73f.de/r/sx"
+	"t73f.de/r/sxwebs/sxhtml"
 )
 
 // converter implements a two-state machine over the Gemtext lines.
@@ -69,27 +70,12 @@ func Convert(lines []gemtext.Line) *sx.Pair {
 	return c.result.List()
 }
 
-var (
-	symA          = sx.MakeSymbol("a")
-	symBLOCKQUOTE = sx.MakeSymbol("blockquote")
-	symBR         = sx.MakeSymbol("br")
-	symCODE       = sx.MakeSymbol("code")
-	symH1         = sx.MakeSymbol("h1")
-	symH2         = sx.MakeSymbol("h2")
-	symH3         = sx.MakeSymbol("h3")
-	symHREF       = sx.MakeSymbol("href")
-	symLI         = sx.MakeSymbol("li")
-	symP          = sx.MakeSymbol("p")
-	symPRE        = sx.MakeSymbol("pre")
-	symUL         = sx.MakeSymbol("ul")
-)
-
 func (c *converter) feed(line gemtext.Line) {
 	item, isItem := line.(gemtext.ListItem)
 
 	if c.inList {
 		if isItem {
-			c.items.Add(sx.MakeList(symLI, sx.MakeString(item.Text)))
+			c.items.Add(sx.MakeList(sxhtml.SymLI, sx.MakeString(item.Text)))
 			return // AddItem
 		}
 		c.emitList() // resets inList, count stays -1
@@ -103,7 +89,7 @@ func (c *converter) feed(line gemtext.Line) {
 
 	if isItem {
 		c.items.Reset() // NewList
-		c.items.Add(sx.MakeList(symLI, sx.MakeString(item.Text)))
+		c.items.Add(sx.MakeList(sxhtml.SymLI, sx.MakeString(item.Text)))
 		c.inList = true
 		return
 	}
@@ -112,13 +98,13 @@ func (c *converter) feed(line gemtext.Line) {
 
 func (c *converter) emitBlank() {
 	for ; c.count > 0; c.count-- {
-		c.result.Add(sx.MakeList(symBR))
+		c.result.Add(sx.MakeList(sxhtml.SymBR))
 	}
 	c.count = -1
 }
 
 func (c *converter) emitList() {
-	c.result.Add(c.items.List().Cons(symUL))
+	c.result.Add(c.items.List().Cons(sxhtml.SymUL))
 	c.items.Reset()
 	c.inList = false
 }
@@ -127,16 +113,16 @@ func (c *converter) emitBlock(line gemtext.Line) {
 	var obj sx.Object
 	switch ln := line.(type) {
 	case gemtext.Text:
-		obj = sx.MakeList(symP, sx.MakeString(ln.Text))
+		obj = sx.MakeList(sxhtml.SymP, sx.MakeString(ln.Text))
 	case gemtext.Heading:
 		var sym *sx.Symbol
 		switch ln.Level {
 		case 1:
-			sym = symH1
+			sym = sxhtml.SymH1
 		case 2:
-			sym = symH2
+			sym = sxhtml.SymH2
 		case 3:
-			sym = symH3
+			sym = sxhtml.SymH3
 		default:
 			return
 		}
@@ -147,20 +133,20 @@ func (c *converter) emitBlock(line gemtext.Line) {
 			label = ln.URL
 		}
 		obj = sx.MakeList(
-			symP,
+			sxhtml.SymP,
 			sx.MakeList(
-				symA,
-				sx.MakeList(sx.Cons(symHREF, sx.MakeString(ln.URL))),
+				sxhtml.SymA,
+				sx.MakeList(sx.Cons(sxhtml.SymAttrHref, sx.MakeString(ln.URL))),
 				sx.MakeString(label),
 			),
 		)
 	case gemtext.Quote:
-		obj = sx.MakeList(symBLOCKQUOTE, sx.MakeString(ln.Text))
+		obj = sx.MakeList(sxhtml.SymBLOCKQUOTE, sx.MakeString(ln.Text))
 	case gemtext.Preformatted:
 		// TODO: output ln.Alt as attribute (name still open)
 		obj = sx.MakeList(
-			symPRE,
-			sx.MakeList(symCODE, sx.MakeString(strings.Join(ln.Lines, "\n"))),
+			sxhtml.SymPRE,
+			sx.MakeList(sxhtml.SymCODE, sx.MakeString(strings.Join(ln.Lines, "\n"))),
 		)
 	default:
 		return
