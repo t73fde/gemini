@@ -82,7 +82,7 @@ func TestConvert(t *testing.T) {
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := gmi2sxhtml.Convert(tc.lines).String(); got != tc.exp {
+			if got := gmi2sxhtml.Convert(gemtext.Document{Lines: tc.lines}).String(); got != tc.exp {
 				t.Errorf("expected %q, but got %q", tc.exp, got)
 			}
 		})
@@ -154,7 +154,7 @@ func TestConvertLinkList(t *testing.T) {
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := gmi2sxhtml.Convert(tc.lines, tc.opts...).String(); got != tc.exp {
+			if got := gmi2sxhtml.Convert(gemtext.Document{Lines: tc.lines}, tc.opts...).String(); got != tc.exp {
 				t.Errorf("expected %q, but got %q", tc.exp, got)
 			}
 		})

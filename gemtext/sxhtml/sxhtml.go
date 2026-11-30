@@ -11,7 +11,7 @@
 // SPDX-FileCopyrightText: 2026-present Detlef Stern
 //-----------------------------------------------------------------------------
 
-// Package sxhtml converts a sequence of Gemtext lines (see package
+// Package sxhtml converts a Gemtext document (see package
 // t73f.de/r/gemini/gemtext) into SxHTML block elements.
 //
 // The conversion maps each line type as follows:
@@ -98,15 +98,15 @@ type converter struct {
 	result sx.ListBuilder
 }
 
-// Convert transforms a sequence of Gemtext lines into SxHTML block elements.
-func Convert(lines []gemtext.Line, opts ...Option) *sx.Pair {
+// Convert transforms a Gemtext document into SxHTML block elements.
+func Convert(doc gemtext.Document, opts ...Option) *sx.Pair {
 	c := converter{minLinks: minLinkListLen, count: -1}
 	for _, opt := range opts {
 		opt(&c)
 	}
 	c.items.Reset()
 	c.result.Reset()
-	for _, line := range lines {
+	for _, line := range doc.Lines {
 		c.feed(line)
 	}
 	// EOD: an open list or run of links is emitted, pending blank lines are

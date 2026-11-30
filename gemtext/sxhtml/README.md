@@ -16,7 +16,7 @@ import (
 )
 
 doc := gemtext.Parse(data)
-blocks := sxhtml.Convert(doc.Lines)
+blocks := sxhtml.Convert(doc)
 fmt.Println(blocks)
 ```
 
@@ -24,7 +24,7 @@ fmt.Println(blocks)
 list (see [Link lists](#link-lists)):
 
 ```go
-blocks := sxhtml.Convert(doc.Lines, sxhtml.WithLinkList(2, "links"))
+blocks := sxhtml.Convert(doc, sxhtml.WithLinkList(2, "links"))
 ```
 
 ## Mapping
