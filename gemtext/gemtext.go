@@ -66,7 +66,9 @@ func parseLine(line []byte) Line {
 	switch line[0] {
 	case '=':
 		if len(line) > 1 && line[1] == '>' {
-			return parseLink(line[2:])
+			if link := parseLink(line[2:]); link.URL != "" {
+				return link
+			}
 		}
 	case '#':
 		return parseHeading(line[1:])

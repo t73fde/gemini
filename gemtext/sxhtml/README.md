@@ -12,10 +12,10 @@ rendered to HTML by an SxHTML encoder.
 ```go
 import (
 	"t73f.de/r/gemini/gemtext"
-	"t73f.de/r/gemini/sxhtml" // adapt to the actual import path
+	"t73f.de/r/gemini/sxhtml"
 )
 
-lines := gemtext.Parse(data) // adapt to the actual parser function
+lines := gemtext.Parse(data)
 blocks := sxhtml.Convert(lines)
 fmt.Println(blocks)
 ```

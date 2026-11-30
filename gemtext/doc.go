@@ -41,6 +41,8 @@
 //     [Preformatted] is the remainder of the line, unchanged. Leading
 //     whitespace is part of the text.
 //   - Whitespace means space and tab. The input is not validated to be UTF-8.
+//   - A leading byte order mark is not removed. Callers must strip it, if
+//     their context allows one.
 //
 // All strings in the tree are copies; the tree does not refer to the input.
 //

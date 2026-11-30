@@ -45,13 +45,15 @@ the specification:
 - A preformatted block that is not closed at the end of the input is closed
   implicitly.
 - Whitespace means space and tab.
-- Lines may end with LF or CRLF.
 - Empty input yields a document without lines.
 
 ## Limitations
 
 - URLs are neither validated nor normalized nor resolved against a base URL.
 - The input is not checked for valid UTF-8. A leading byte order mark is not
-  removed.
+  removed; callers must strip it before calling `Parse`, if their context
+  allows one, for example with `bytes.TrimPrefix(src, []byte("\uFEFF"))`.
+  Otherwise the first line is not recognized by its marker, e.g. a heading
+  becomes a `Text` line.
 - Values of type `Line` must not be compared with `==`, because `Preformatted`
   contains a slice. Use a type switch or `reflect.DeepEqual`.
