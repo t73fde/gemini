@@ -105,7 +105,7 @@ func TestParse(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			doc := gemtext.Parse([]byte(tt.src))
+			doc := gemtext.ParseString(tt.src)
 			got := doc.Lines
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Parse(%q)\n got: %#v\nwant: %#v", tt.src, got, tt.want)

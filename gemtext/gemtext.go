@@ -13,7 +13,10 @@
 
 package gemtext
 
-import "bytes"
+import (
+	"bytes"
+	"unsafe"
+)
 
 const whitespace = " \t"
 
@@ -51,6 +54,15 @@ func Parse(src []byte) Document {
 		doc.Lines = append(doc.Lines, pre)
 	}
 	return doc
+}
+
+// ParseString parses src as text/gemini and returns the resulting document.
+// It behaves like [Parse], but avoids copying src into a byte slice.
+func ParseString(src string) Document {
+	if len(src) == 0 {
+		return Document{}
+	}
+	return Parse(unsafe.Slice(unsafe.StringData(src), len(src)))
 }
 
 // nextLine splits src at the first line feed and removes a trailing carriage return.
