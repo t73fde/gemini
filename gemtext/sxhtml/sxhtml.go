@@ -34,6 +34,17 @@
 // lines at the end of the input are dropped.
 //
 // Link URLs are not validated; invalid URLs are left to the browser.
+//
+// By default, every link line is converted on its own. With the option
+// [WithLinkList], directly consecutive link lines are grouped into one list
+// instead:
+//
+//	(ul ((class . "class")) (li (a ((href . "URL")) "label")) ...)
+//
+// Only a run of at least minLinks links is grouped; shorter runs are converted
+// line by line. A run ends with the first line that is not a link, including a
+// blank line. A run next to list items results in a separate ul element. Blank
+// lines around a run are handled as described above.
 package sxhtml
 
 import (
@@ -44,34 +55,74 @@ import (
 	"t73f.de/r/sxwebs/sxhtml"
 )
 
-// converter implements a two-state machine over the Gemtext lines.
-// The state "list pending" is represented by inList. The state "no list
-// pending" is represented by !inList, together with count, which holds the
-// number of consecutive blank lines seen minus one (-1: none pending).
+// minLinkListLen is the smallest number of links that form a list.
+const minLinkListLen = 2
+
+// Option configures [Convert].
+type Option func(*converter)
+
+// WithLinkList enables the grouping of directly consecutive link lines into
+// one list of the form (ul ((class . class)) (li (a ...)) ...). Grouping is
+// disabled by default.
+//
+// A run of at least minLinks links becomes a list, shorter runs are converted
+// line by line into paragraphs. Values of minLinks less than 1 are treated as
+// 2. The list carries the given class attribute; an empty class omits the
+// attribute.
+func WithLinkList(minLinks int, class string) Option {
+	return func(c *converter) {
+		if minLinks < 1 {
+			minLinks = minLinkListLen
+		}
+		c.group = true
+		c.minLinks = minLinks
+		c.linkClass = class
+	}
+}
+
+// converter implements a state machine over the Gemtext lines.
+// The state "list pending" is represented by inList. The state "links
+// pending", only used if grouping is enabled, is represented by a non-empty
+// links. The state "nothing pending" is represented by !inList and empty
+// links, together with count, which holds the number of consecutive blank
+// lines seen minus one (-1: none pending).
 type converter struct {
+	group     bool   // group consecutive links into a list
+	minLinks  int    // minimum number of links of a list
+	linkClass string // value of the class attribute of a link list
+
 	inList bool
-	count  int // number of blank lines seen minus one; -1: no blank line pending
+	links  []gemtext.Link // pending run of consecutive links
+	count  int            // number of blank lines seen minus one; -1: no blank line pending
 	items  sx.ListBuilder
 	result sx.ListBuilder
 }
 
 // Convert transforms a sequence of Gemtext lines into SxHTML block elements.
-func Convert(lines []gemtext.Line) *sx.Pair {
-	c := converter{count: -1}
+func Convert(lines []gemtext.Line, opts ...Option) *sx.Pair {
+	c := converter{minLinks: minLinkListLen, count: -1}
+	for _, opt := range opts {
+		opt(&c)
+	}
 	c.items.Reset()
 	c.result.Reset()
 	for _, line := range lines {
 		c.feed(line)
 	}
-	// EOD: an open list is emitted, pending blank lines are dropped.
+	// EOD: an open list or run of links is emitted, pending blank lines are
+	// dropped.
 	if c.inList {
 		c.emitList()
+	}
+	if len(c.links) > 0 {
+		c.emitLinks()
 	}
 	return c.result.List()
 }
 
 func (c *converter) feed(line gemtext.Line) {
 	item, isItem := line.(gemtext.ListItem)
+	link, isLink := line.(gemtext.Link)
 
 	if c.inList {
 		if isItem {
@@ -79,6 +130,14 @@ func (c *converter) feed(line gemtext.Line) {
 			return // AddItem
 		}
 		c.emitList() // resets inList, count stays -1
+	}
+
+	if len(c.links) > 0 {
+		if isLink {
+			c.links = append(c.links, link)
+			return // AddLink
+		}
+		c.emitLinks() // resets links, count stays -1
 	}
 
 	if isBlank(line) {
@@ -91,6 +150,10 @@ func (c *converter) feed(line gemtext.Line) {
 		c.items.Reset() // NewList
 		c.items.Add(sx.MakeList(sxhtml.SymLI, sx.MakeString(item.Text)))
 		c.inList = true
+		return
+	}
+	if isLink && c.group {
+		c.links = append(c.links[:0], link) // NewLinks
 		return
 	}
 	c.emitBlock(line)
@@ -107,6 +170,43 @@ func (c *converter) emitList() {
 	c.result.Add(c.items.List().Cons(sxhtml.SymUL))
 	c.items.Reset()
 	c.inList = false
+}
+
+// emitLinks emits the pending run of links, either as one list or, if the
+// run is too short, as one paragraph per link.
+func (c *converter) emitLinks() {
+	if len(c.links) >= c.minLinks {
+		c.items.Reset()
+		for _, ln := range c.links {
+			c.items.Add(sx.MakeList(sxhtml.SymLI, linkAnchor(ln)))
+		}
+		ul := c.items.List()
+		if c.linkClass != "" {
+			attrs := sx.MakeList(sx.Cons(sxhtml.SymAttrClass, sx.MakeString(c.linkClass)))
+			ul = ul.Cons(attrs)
+		}
+		c.result.Add(ul.Cons(sxhtml.SymUL))
+		c.items.Reset()
+	} else {
+		for _, ln := range c.links {
+			c.result.Add(sx.MakeList(sxhtml.SymP, linkAnchor(ln)))
+		}
+	}
+	c.links = c.links[:0]
+}
+
+// linkAnchor returns the anchor element for a link. A link without a label
+// uses its URL as text.
+func linkAnchor(ln gemtext.Link) *sx.Pair {
+	label := ln.Label
+	if label == "" {
+		label = ln.URL
+	}
+	return sx.MakeList(
+		sxhtml.SymA,
+		sx.MakeList(sx.Cons(sxhtml.SymAttrHref, sx.MakeString(ln.URL))),
+		sx.MakeString(label),
+	)
 }
 
 func (c *converter) emitBlock(line gemtext.Line) {
@@ -128,18 +228,7 @@ func (c *converter) emitBlock(line gemtext.Line) {
 		}
 		obj = sx.MakeList(sym, sx.MakeString(ln.Text))
 	case gemtext.Link:
-		label := ln.Label
-		if label == "" {
-			label = ln.URL
-		}
-		obj = sx.MakeList(
-			sxhtml.SymP,
-			sx.MakeList(
-				sxhtml.SymA,
-				sx.MakeList(sx.Cons(sxhtml.SymAttrHref, sx.MakeString(ln.URL))),
-				sx.MakeString(label),
-			),
-		)
+		obj = sx.MakeList(sxhtml.SymP, linkAnchor(ln))
 	case gemtext.Quote:
 		obj = sx.MakeList(sxhtml.SymBLOCKQUOTE, sx.MakeString(ln.Text))
 	case gemtext.Preformatted:

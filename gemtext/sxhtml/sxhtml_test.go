@@ -88,3 +88,75 @@ func TestConvert(t *testing.T) {
 		})
 	}
 }
+
+func link(url, label string) gemtext.Line { return gemtext.Link{URL: url, Label: label} }
+
+func TestConvertLinkList(t *testing.T) {
+	blank := text("")
+	l1, l2, l3 := link("u1", "l1"), link("u2", "l2"), link("u3", "l3")
+	const (
+		li1 = `(li (a ((href . "u1")) "l1"))`
+		li2 = `(li (a ((href . "u2")) "l2"))`
+		li3 = `(li (a ((href . "u3")) "l3"))`
+		p1  = `(p (a ((href . "u1")) "l1"))`
+		p2  = `(p (a ((href . "u2")) "l2"))`
+		p3  = `(p (a ((href . "u3")) "l3"))`
+		ul  = `(ul ((class . "links")) `
+	)
+	opt := func(minLinks int, class string) []gmi2sxhtml.Option {
+		return []gmi2sxhtml.Option{gmi2sxhtml.WithLinkList(minLinks, class)}
+	}
+	testcases := []struct {
+		name  string
+		opts  []gmi2sxhtml.Option
+		lines []gemtext.Line
+		exp   string
+	}{
+		// Grouping and threshold
+		{"disabled by default", nil, []gemtext.Line{l1, l2}, "(" + p1 + " " + p2 + ")"},
+		{"two links", opt(2, "links"), []gemtext.Line{l1, l2}, "(" + ul + li1 + " " + li2 + "))"},
+		{"three links", opt(2, "links"), []gemtext.Line{l1, l2, l3}, "(" + ul + li1 + " " + li2 + " " + li3 + "))"},
+		{"single link stays paragraph", opt(2, "links"), []gemtext.Line{l1}, "(" + p1 + ")"},
+		{"link without label", opt(2, "links"), []gemtext.Line{link("u", ""), link("u", "")},
+			`((ul ((class . "links")) (li (a ((href . "u")) "u")) (li (a ((href . "u")) "u"))))`},
+		{"min 3, two links", opt(3, "links"), []gemtext.Line{l1, l2}, "(" + p1 + " " + p2 + ")"},
+		{"min 3, three links", opt(3, "links"), []gemtext.Line{l1, l2, l3}, "(" + ul + li1 + " " + li2 + " " + li3 + "))"},
+		{"min 1, single link", opt(1, "links"), []gemtext.Line{l1}, "(" + ul + li1 + "))"},
+		{"min 0 is 2, single link", opt(0, "links"), []gemtext.Line{l1}, "(" + p1 + ")"},
+		{"min 0 is 2, two links", opt(0, "links"), []gemtext.Line{l1, l2}, "(" + ul + li1 + " " + li2 + "))"},
+		{"negative min is 2", opt(-5, "links"), []gemtext.Line{l1}, "(" + p1 + ")"},
+
+		// Class attribute
+		{"empty class", opt(2, ""), []gemtext.Line{l1, l2}, "((ul " + li1 + " " + li2 + "))"},
+		{"custom class", opt(2, "nav"), []gemtext.Line{l1, l2}, `((ul ((class . "nav")) ` + li1 + " " + li2 + "))"},
+
+		// End of a run
+		{"blank ends run", opt(2, "links"), []gemtext.Line{l1, blank, l2}, "(" + p1 + " " + p2 + ")"},
+		{"blank ends run, min 1", opt(1, "links"), []gemtext.Line{l1, blank, l2}, "(" + ul + li1 + ") " + ul + li2 + "))"},
+		{"two runs, two blanks", opt(2, "links"), []gemtext.Line{l1, l2, blank, blank, l3, l3},
+			"(" + ul + li1 + " " + li2 + ") (br) " + ul + li3 + " " + li3 + "))"},
+		{"run followed by text", opt(2, "links"), []gemtext.Line{l1, l2, text("t")}, "(" + ul + li1 + " " + li2 + `) (p "t"))`},
+		{"run followed by heading", opt(2, "links"), []gemtext.Line{l1, l2, gemtext.Heading{Level: 1, Text: "h"}}, "(" + ul + li1 + " " + li2 + `) (h1 "h"))`},
+		{"run followed by trailing blanks", opt(2, "links"), []gemtext.Line{l1, l2, blank, blank}, "(" + ul + li1 + " " + li2 + "))"},
+		{"text between links", opt(2, "links"), []gemtext.Line{l1, text("t"), l2}, "(" + p1 + ` (p "t") ` + p2 + ")"},
+
+		// Blank lines before a run
+		{"run after text", opt(2, "links"), []gemtext.Line{text("t"), l1, l2}, `((p "t") ` + ul + li1 + " " + li2 + "))"},
+		{"run after one blank", opt(2, "links"), []gemtext.Line{text("t"), blank, l1, l2}, `((p "t") ` + ul + li1 + " " + li2 + "))"},
+		{"run after two blanks", opt(2, "links"), []gemtext.Line{text("t"), blank, blank, l1, l2}, `((p "t") (br) ` + ul + li1 + " " + li2 + "))"},
+		{"run after leading two blanks", opt(2, "links"), []gemtext.Line{blank, blank, l1, l2}, "((br) " + ul + li1 + " " + li2 + "))"},
+
+		// Neighbor list items
+		{"run followed by list", opt(2, "links"), []gemtext.Line{l1, l2, item("a")}, "(" + ul + li1 + " " + li2 + `) (ul (li "a")))`},
+		{"list followed by run", opt(2, "links"), []gemtext.Line{item("a"), l1, l2}, `((ul (li "a")) ` + ul + li1 + " " + li2 + "))"},
+		{"single link between lists", opt(2, "links"), []gemtext.Line{item("a"), l1, item("b")}, `((ul (li "a")) ` + p1 + ` (ul (li "b")))`},
+		{"link and paragraph", opt(2, "links"), []gemtext.Line{l1, l2, l3, text("t"), l1}, "(" + ul + li1 + " " + li2 + " " + li3 + `) (p "t") ` + p1 + ")"},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := gmi2sxhtml.Convert(tc.lines, tc.opts...).String(); got != tc.exp {
+				t.Errorf("expected %q, but got %q", tc.exp, got)
+			}
+		})
+	}
+}
