@@ -110,7 +110,64 @@ func TestParse(t *testing.T) {
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Parse(%q)\n got: %#v\nwant: %#v", tt.src, got, tt.want)
 			}
+			if got = gemtext.NewParser().ParseString(tt.src).Lines; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("NewParser().ParseString(%q)\n got: %#v\nwant: %#v", tt.src, got, tt.want)
+			}
 		})
+	}
+}
+
+func TestParseThematic(t *testing.T) {
+	t.Parallel()
+	type lines = []gemtext.Line
+	tests := []struct {
+		name string
+		src  string
+		want lines
+	}{
+		{"thematic", "---", lines{gemtext.Thematic{}}},
+		{"thematic alt", "--- x", lines{gemtext.Thematic{AltText: " x"}}},
+		{"thematic alt no space", "---x", lines{gemtext.Thematic{AltText: "x"}}},
+		{"thematic alt whitespace kept", "---\t x \t", lines{gemtext.Thematic{AltText: "\t x \t"}}},
+		{"four dashes", "----", lines{gemtext.Thematic{AltText: "-"}}},
+		{"four dashes alt", "----x", lines{gemtext.Thematic{AltText: "-x"}}},
+		{"four dashes space", "---- x", lines{gemtext.Thematic{AltText: "- x"}}},
+		{"thematic crlf", "---\r\n", lines{gemtext.Thematic{}}},
+		{"indented is text", " ---", lines{gemtext.Text{Text: " ---"}}},
+		{"one dash", "-", lines{gemtext.Text{Text: "-"}}},
+		{"two dashes", "--", lines{gemtext.Text{Text: "--"}}},
+		{"separated dashes", "-- -", lines{gemtext.Text{Text: "-- -"}}},
+		{"in pre", "```\n---\n```", lines{gemtext.Preformatted{Lines: []string{"---"}}}},
+		{"between text", "a\n---\nb", lines{
+			gemtext.Text{Text: "a"},
+			gemtext.Thematic{},
+			gemtext.Text{Text: "b"},
+		}},
+	}
+	p := gemtext.NewParser(gemtext.WithThematic)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := p.ParseString(tt.src).Lines; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ParseString(%q)\n got: %#v\nwant: %#v", tt.src, got, tt.want)
+			}
+			if got := p.Parse([]byte(tt.src)).Lines; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Parse(%q)\n got: %#v\nwant: %#v", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseThematicDisabled(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{"---", "--- x", "----x"} {
+		want := []gemtext.Line{gemtext.Text{Text: src}}
+		if got := gemtext.ParseString(src).Lines; !reflect.DeepEqual(got, want) {
+			t.Errorf("ParseString(%q)\n got: %#v\nwant: %#v", src, got, want)
+		}
+		if got := gemtext.NewParser().ParseString(src).Lines; !reflect.DeepEqual(got, want) {
+			t.Errorf("NewParser().ParseString(%q)\n got: %#v\nwant: %#v", src, got, want)
+		}
 	}
 }
 
@@ -133,13 +190,42 @@ func TestParseCopiesInput(t *testing.T) {
 }
 
 func FuzzParse(f *testing.F) {
-	for _, s := range []string{"", "\n", "# a", "=> /p x", "```\na", "* a\r\n> b", "####", "=>"} {
+	for _, s := range []string{"", "\n", "# a", "=> /p x", "```\na", "* a\r\n> b", "####", "=>", "---", "---- x", "```\n---"} {
 		f.Add([]byte(s))
 	}
+	thematic := gemtext.NewParser(gemtext.WithThematic)
 	f.Fuzz(func(t *testing.T, src []byte) {
-		for _, line := range gemtext.Parse(src).Lines {
-			if h, ok := line.(gemtext.Heading); ok && (h.Level < 1 || h.Level > 3) {
-				t.Fatalf("invalid heading level %d for input %q", h.Level, src)
+		doc := gemtext.Parse(src)
+		if sdoc := gemtext.ParseString(string(src)); !reflect.DeepEqual(doc, sdoc) {
+			t.Fatalf("Parse and ParseString differ for input %q:\n%#v\n%#v", src, doc, sdoc)
+		}
+		for _, line := range doc.Lines {
+			switch l := line.(type) {
+			case gemtext.Heading:
+				if l.Level < 1 || l.Level > 3 {
+					t.Fatalf("invalid heading level %d for input %q", l.Level, src)
+				}
+			case gemtext.Thematic:
+				t.Fatalf("thematic break without option for input %q", src)
+			}
+		}
+
+		tdoc := thematic.Parse(src)
+		if sdoc := thematic.ParseString(string(src)); !reflect.DeepEqual(tdoc, sdoc) {
+			t.Fatalf("Parser.Parse and Parser.ParseString differ for input %q:\n%#v\n%#v", src, tdoc, sdoc)
+		}
+		// With the option, only Text lines starting with "---" may become
+		// Thematic lines; all other lines are unchanged.
+		if len(tdoc.Lines) != len(doc.Lines) {
+			t.Fatalf("different number of lines with option for input %q: %d != %d", src, len(tdoc.Lines), len(doc.Lines))
+		}
+		for i, line := range tdoc.Lines {
+			want := doc.Lines[i]
+			if th, ok := line.(gemtext.Thematic); ok {
+				line = gemtext.Text{Text: "---" + th.AltText}
+			}
+			if !reflect.DeepEqual(line, want) {
+				t.Fatalf("line %d differs with option for input %q:\n%#v\n%#v", i, src, tdoc.Lines[i], want)
 			}
 		}
 	})

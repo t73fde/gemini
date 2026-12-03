@@ -37,6 +37,7 @@ blocks := sxhtml.Convert(doc, sxhtml.WithLinkList(2, "links"))
 | Quote                      | `(blockquote "text")`                           |
 | Preformatted block         | `(pre (code "lines joined by LF"))`             |
 | Consecutive list items     | `(ul (li "item") (li "item") ...)`              |
+| Thematic break             | `(hr)` |
 | Consecutive links, only with option `WithLinkList` | `(ul ((class . "links")) (li (a ...)) ...)` |
 
 Details:

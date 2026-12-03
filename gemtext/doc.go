@@ -35,6 +35,7 @@
 //   - At most three leading '#' characters are counted as the heading level.
 //     Further '#' characters belong to the heading text.
 //   - A "*" is a list item marker only if it is followed by a space.
+//   - Text after the closing "```" of a preformatted block is ignored.
 //   - A preformatted block that is not closed by the end of the input is
 //     closed implicitly.
 //   - Text of [Heading], [ListItem], [Quote] and the alt text of
@@ -57,4 +58,14 @@
 //			fmt.Println(l.URL, l.Label)
 //		}
 //	}
+//
+// # Optional extensions
+//
+// A [Parser] created by [NewParser] can recognize additional line types that
+// are not part of the Gemini specification. Each extension is enabled by an
+// [Option]. Without options, a [Parser] behaves like [Parse].
+//
+//   - [WithThematic]: a line that starts with "---" is a [Thematic] line, a
+//     thematic break. It is treated like a [Heading]: the remainder of the
+//     line is its alt text, unchanged.
 package gemtext

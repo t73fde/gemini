@@ -26,6 +26,7 @@
 //     currently not output
 //   - Consecutive list items: (ul (li "item") ...); a list ends with the first
 //     line that is not a list item
+//   - Thematic break: (hr)
 //
 // Blank lines (empty or consisting of white space only) do not produce
 // elements of their own, because all other elements are rendered as
@@ -231,6 +232,9 @@ func (c *converter) emitBlock(line gemtext.Line) {
 		obj = sx.MakeList(sxhtml.SymP, linkAnchor(ln))
 	case gemtext.Quote:
 		obj = sx.MakeList(sxhtml.SymBLOCKQUOTE, sx.MakeString(ln.Text))
+	case gemtext.Thematic:
+		// TODO: output ln.AltText as attribute (name still open)
+		obj = sx.MakeList(sxhtml.SymHR)
 	case gemtext.Preformatted:
 		// TODO: output ln.Alt as attribute (name still open)
 		obj = sx.MakeList(

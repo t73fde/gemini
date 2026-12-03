@@ -23,7 +23,7 @@ type Line interface {
 	isLine()
 }
 
-// Text is a plain text, non-empty line.
+// Text is a plain text line. An empty Text represents a blank line.
 type Text struct{ Text string }
 
 // Link is a link line: "=> URL [label]".
@@ -47,9 +47,15 @@ type Preformatted struct {
 	Lines   []string
 }
 
+// Thematic is a thematic break line: "---" followed by an optional alt text.
+// It is recognized only if the parser option [WithThematic] is given.
+// Otherwise such a line is a [Text] line.
+type Thematic struct{ AltText string }
+
 func (Text) isLine()         {}
 func (Link) isLine()         {}
 func (Heading) isLine()      {}
 func (ListItem) isLine()     {}
 func (Quote) isLine()        {}
 func (Preformatted) isLine() {}
+func (Thematic) isLine()     {}

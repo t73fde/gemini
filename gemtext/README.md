@@ -8,10 +8,20 @@ The AST is independent of any output format. It is meant as an input for
 converters, for example into other document encodings or HTML.
 
 
+## Usage
+
+| Function / method                | Purpose                                            |
+|----------------------------------|----------------------------------------------------|
+| `Parse(src []byte)`              | parse according to the Gemini specification        |
+| `ParseString(src string)`        | like `Parse`, without copying `src`                |
+| `NewParser(opts ...Option)`      | create a `Parser` with optional extensions enabled |
+| `Parser.Parse(src []byte)`       | like `Parse`, with the parser's extensions         |
+| `Parser.ParseString(src string)` | like `ParseString`, with the parser's extensions   |
+
 ## AST
 
-`Parse` returns a `Document`, which holds a flat list of lines. Each line is
-one of the following types:
+All parse functions and methods return a `Document`, which holds a flat list
+of lines. Each line is one of the following types:
 
 | Type           | Source line                                         |
 |----------------|-----------------------------------------------------|
@@ -44,8 +54,24 @@ the specification:
 - Text after the closing &#96;&#96;&#96; of a preformatted block is ignored.
 - A preformatted block that is not closed at the end of the input is closed
   implicitly.
+- The text of `Heading`, `ListItem`, `Quote` and the alt text of
+  `Preformatted` is the remainder of the line, unchanged. Leading whitespace
+  is part of the text.
 - Whitespace means space and tab.
 - Empty input yields a document without lines.
+
+## Optional extensions
+
+A `Parser` created by `NewParser` can recognize additional line types that are
+not part of the Gemini specification. Each extension is enabled by an
+`Option`. Without options, a `Parser` behaves like `Parse`.
+
+| Option         | Type       | Source line                          |
+|----------------|------------|--------------------------------------|
+| `WithThematic` | `Thematic` | `---` followed by optional alt text  |
+
+A `Thematic` line is a thematic break. It is treated like a `Heading`: the
+remainder of the line is its alt text, unchanged.
 
 ## Limitations
 

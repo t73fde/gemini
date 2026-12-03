@@ -20,12 +20,54 @@ import (
 
 const whitespace = " \t"
 
-var fenceBytes = []byte("```")
-var cr = []byte{'\r'}
+var (
+	cr            = []byte{'\r'}
+	fenceBytes    = []byte("```")
+	thematicBytes = []byte("---")
+)
+
+// Parser parses text/gemini documents. Its zero value parses according to
+// the Gemini specification. Optional extensions are enabled by [Option]
+// values given to [NewParser].
+type Parser struct {
+	allowThematic bool // recognize thematic break lines
+}
+
+// Option configures a [Parser].
+type Option func(*Parser)
+
+// WithThematic enables the recognition of thematic break lines. A line that
+// starts with exactly "---" is a [Thematic] line; the remainder of the line
+// is its alt text, unchanged.
+func WithThematic(p *Parser) { p.allowThematic = true }
+
+// NewParser returns a parser configured by the given options.
+func NewParser(opts ...Option) Parser {
+	var p Parser
+	for _, opt := range opts {
+		opt(&p)
+	}
+	return p
+}
 
 // Parse parses src as text/gemini and returns the resulting document.
 // It does not check src to contain valid utf8 sequences.
+// No optional extensions are enabled.
 func Parse(src []byte) Document {
+	var p Parser
+	return p.Parse(src)
+}
+
+// ParseString parses src as text/gemini and returns the resulting document.
+// It behaves like [Parse], but avoids copying src into a byte slice.
+func ParseString(src string) Document {
+	var p Parser
+	return p.ParseString(src)
+}
+
+// Parse parses src as text/gemini and returns the resulting document.
+// It does not check src to contain valid utf8 sequences.
+func (p Parser) Parse(src []byte) Document {
 	doc := Document{}
 	var pre Preformatted
 	inPre := false
@@ -48,7 +90,7 @@ func Parse(src []byte) Document {
 			inPre = true
 			continue
 		}
-		doc.Lines = append(doc.Lines, parseLine(line))
+		doc.Lines = append(doc.Lines, p.parseLine(line))
 	}
 	if inPre {
 		doc.Lines = append(doc.Lines, pre)
@@ -57,12 +99,12 @@ func Parse(src []byte) Document {
 }
 
 // ParseString parses src as text/gemini and returns the resulting document.
-// It behaves like [Parse], but avoids copying src into a byte slice.
-func ParseString(src string) Document {
+// It behaves like [Parser.Parse], but avoids copying src into a byte slice.
+func (p Parser) ParseString(src string) Document {
 	if len(src) == 0 {
 		return Document{}
 	}
-	return Parse(unsafe.Slice(unsafe.StringData(src), len(src)))
+	return p.Parse(unsafe.Slice(unsafe.StringData(src), len(src)))
 }
 
 // nextLine splits src at the first line feed and removes a trailing carriage return.
@@ -71,7 +113,7 @@ func nextLine(src []byte) (line, rest []byte) {
 	return bytes.TrimSuffix(line, cr), rest
 }
 
-func parseLine(line []byte) Line {
+func (p Parser) parseLine(line []byte) Line {
 	if len(line) == 0 {
 		return Text{}
 	}
@@ -90,6 +132,10 @@ func parseLine(line []byte) Line {
 		}
 	case '>':
 		return Quote{Text: string(line[1:])}
+	case '-':
+		if p.allowThematic && bytes.HasPrefix(line, thematicBytes) {
+			return Thematic{AltText: string(line[len(thematicBytes):])}
+		}
 	}
 	return Text{Text: string(line)}
 }

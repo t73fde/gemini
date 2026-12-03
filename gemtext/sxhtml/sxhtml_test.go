@@ -55,6 +55,16 @@ func TestConvert(t *testing.T) {
 		{"heading level 0 dropped", []gemtext.Line{text("a"), gemtext.Heading{Level: 0, Text: "h"}, text("b")}, `((p "a") (p "b"))`},
 		{"heading level 4 dropped", []gemtext.Line{text("a"), gemtext.Heading{Level: 4, Text: "h"}, text("b")}, `((p "a") (p "b"))`},
 
+		// Thematic breaks
+		{"thematic", []gemtext.Line{gemtext.Thematic{}}, `((hr))`},
+		{"thematic alt text not output", []gemtext.Line{gemtext.Thematic{AltText: "x"}}, `((hr))`},
+		{"thematic between text", []gemtext.Line{text("a"), gemtext.Thematic{}, text("b")}, `((p "a") (hr) (p "b"))`},
+		{"thematic after one blank", []gemtext.Line{text("a"), blank, gemtext.Thematic{}}, `((p "a") (hr))`},
+		{"thematic after two blanks", []gemtext.Line{text("a"), blank, blank, gemtext.Thematic{}}, `((p "a") (br) (hr))`},
+		{"two thematics", []gemtext.Line{gemtext.Thematic{}, gemtext.Thematic{}}, `((hr) (hr))`},
+		{"list followed by thematic", []gemtext.Line{item("a"), gemtext.Thematic{}}, `((ul (li "a")) (hr))`},
+		{"thematic followed by list", []gemtext.Line{gemtext.Thematic{}, item("a")}, `((hr) (ul (li "a")))`},
+
 		// Links
 		{"link with label", []gemtext.Line{gemtext.Link{URL: "u", Label: "l"}}, `((p (a ((href . "u")) "l")))`},
 		{"link without label", []gemtext.Line{gemtext.Link{URL: "u"}}, `((p (a ((href . "u")) "u")))`},
@@ -137,6 +147,8 @@ func TestConvertLinkList(t *testing.T) {
 			"(" + ul + li1 + " " + li2 + ") (br) " + ul + li3 + " " + li3 + "))"},
 		{"run followed by text", opt(2, "links"), []gemtext.Line{l1, l2, text("t")}, "(" + ul + li1 + " " + li2 + `) (p "t"))`},
 		{"run followed by heading", opt(2, "links"), []gemtext.Line{l1, l2, gemtext.Heading{Level: 1, Text: "h"}}, "(" + ul + li1 + " " + li2 + `) (h1 "h"))`},
+		{"run followed by thematic", opt(2, "links"), []gemtext.Line{l1, l2, gemtext.Thematic{}}, "(" + ul + li1 + " " + li2 + ") (hr))"},
+		{"thematic between links", opt(2, "links"), []gemtext.Line{l1, gemtext.Thematic{}, l2}, "(" + p1 + " (hr) " + p2 + ")"},
 		{"run followed by trailing blanks", opt(2, "links"), []gemtext.Line{l1, l2, blank, blank}, "(" + ul + li1 + " " + li2 + "))"},
 		{"text between links", opt(2, "links"), []gemtext.Line{l1, text("t"), l2}, "(" + p1 + ` (p "t") ` + p2 + ")"},
 
