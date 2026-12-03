@@ -81,20 +81,26 @@ func WithLinkList(minLinks int, class string) Option {
 	}
 }
 
-// converter implements a state machine over the Gemtext lines.
-// The state "list pending" is represented by inList. The state "links
-// pending", only used if grouping is enabled, is represented by a non-empty
-// links. The state "nothing pending" is represented by !inList and empty
-// links, together with count, which holds the number of consecutive blank
-// lines seen minus one (-1: none pending).
+// runKind is the kind of a run of consecutive lines that are converted
+// together.
+type runKind uint8
+
+const (
+	runNone  runKind = iota // line is converted on its own
+	runList                 // list items
+	runLinks                // links, only if grouping is enabled
+)
+
+// converter converts the Gemtext lines. A run of consecutive lines of the same
+// kind (see kindOf) is converted at once. The only state between lines is
+// count, which holds the number of consecutive blank lines seen minus one
+// (-1: none pending).
 type converter struct {
 	group     bool   // group consecutive links into a list
 	minLinks  int    // minimum number of links of a list
 	linkClass string // value of the class attribute of a link list
 
-	inList bool
-	links  []gemtext.Link // pending run of consecutive links
-	count  int            // number of blank lines seen minus one; -1: no blank line pending
+	count  int // number of blank lines seen minus one; -1: no blank line pending
 	items  sx.ListBuilder
 	result sx.ListBuilder
 }
@@ -105,59 +111,44 @@ func Convert(doc gemtext.Document, opts ...Option) *sx.Pair {
 	for _, opt := range opts {
 		opt(&c)
 	}
-	c.items.Reset()
-	c.result.Reset()
-	for _, line := range doc.Lines {
-		c.feed(line)
+	lines := doc.Lines
+	for i := 0; i < len(lines); {
+		line := lines[i]
+		if isBlank(line) {
+			c.count++
+			i++
+			continue
+		}
+		c.emitBlank()
+		k := c.kindOf(line)
+		if k == runNone {
+			c.emitBlock(line)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(lines) && c.kindOf(lines[j]) == k {
+			j++
+		}
+		c.emitRun(k, lines[i:j])
+		i = j
 	}
-	// EOD: an open list or run of links is emitted, pending blank lines are
-	// dropped.
-	if c.inList {
-		c.emitList()
-	}
-	if len(c.links) > 0 {
-		c.emitLinks()
-	}
+	// EOD: pending blank lines are dropped.
 	return c.result.List()
 }
 
-func (c *converter) feed(line gemtext.Line) {
-	item, isItem := line.(gemtext.ListItem)
-	link, isLink := line.(gemtext.Link)
-
-	if c.inList {
-		if isItem {
-			c.items.Add(sx.MakeList(sxhtml.SymLI, sx.MakeString(item.Text)))
-			return // AddItem
+// kindOf returns the kind of run a line belongs to. A blank line belongs to
+// no run.
+func (c *converter) kindOf(line gemtext.Line) runKind {
+	switch line.(type) {
+	case gemtext.ListItem:
+		return runList
+	case gemtext.Link:
+		if c.group {
+			return runLinks
 		}
-		c.emitList() // resets inList, count stays -1
 	}
-
-	if len(c.links) > 0 {
-		if isLink {
-			c.links = append(c.links, link)
-			return // AddLink
-		}
-		c.emitLinks() // resets links, count stays -1
-	}
-
-	if isBlank(line) {
-		c.count++
-		return
-	}
-	c.emitBlank()
-
-	if isItem {
-		c.items.Reset() // NewList
-		c.items.Add(sx.MakeList(sxhtml.SymLI, sx.MakeString(item.Text)))
-		c.inList = true
-		return
-	}
-	if isLink && c.group {
-		c.links = append(c.links[:0], link) // NewLinks
-		return
-	}
-	c.emitBlock(line)
+	return runNone
 }
 
 func (c *converter) emitBlank() {
@@ -167,19 +158,30 @@ func (c *converter) emitBlank() {
 	c.count = -1
 }
 
-func (c *converter) emitList() {
-	c.result.Add(c.items.List().Cons(sxhtml.SymUL))
-	c.items.Reset()
-	c.inList = false
+// emitRun emits a run of lines of the given kind.
+func (c *converter) emitRun(k runKind, run []gemtext.Line) {
+	switch k {
+	case runList:
+		c.emitList(run)
+	case runLinks:
+		c.emitLinks(run)
+	}
 }
 
-// emitLinks emits the pending run of links, either as one list or, if the
-// run is too short, as one paragraph per link.
-func (c *converter) emitLinks() {
-	if len(c.links) >= c.minLinks {
-		c.items.Reset()
-		for _, ln := range c.links {
-			c.items.Add(sx.MakeList(sxhtml.SymLI, linkAnchor(ln)))
+func (c *converter) emitList(run []gemtext.Line) {
+	for _, line := range run {
+		c.items.Add(sx.MakeList(sxhtml.SymLI, sx.MakeString(line.(gemtext.ListItem).Text)))
+	}
+	c.result.Add(c.items.List().Cons(sxhtml.SymUL))
+	c.items.Reset()
+}
+
+// emitLinks emits a run of links, either as one list or, if the run is too
+// short, as one paragraph per link.
+func (c *converter) emitLinks(run []gemtext.Line) {
+	if len(run) >= c.minLinks {
+		for _, line := range run {
+			c.items.Add(sx.MakeList(sxhtml.SymLI, linkAnchor(line.(gemtext.Link))))
 		}
 		ul := c.items.List()
 		if c.linkClass != "" {
@@ -189,11 +191,10 @@ func (c *converter) emitLinks() {
 		c.result.Add(ul.Cons(sxhtml.SymUL))
 		c.items.Reset()
 	} else {
-		for _, ln := range c.links {
-			c.result.Add(sx.MakeList(sxhtml.SymP, linkAnchor(ln)))
+		for _, line := range run {
+			c.result.Add(sx.MakeList(sxhtml.SymP, linkAnchor(line.(gemtext.Link))))
 		}
 	}
-	c.links = c.links[:0]
 }
 
 // linkAnchor returns the anchor element for a link. A link without a label
